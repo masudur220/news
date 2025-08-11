@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Advanced Document Editor</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- jsPDF for PDF export -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <!-- MathJax for equations -->
+    <script src="https://polyfill.io/v3/polyfill.min.js?features=es6"></script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <style>
+        .page {
+            width: 21cm;
+            height: 29.7cm; /* Fixed A4 height */
+            margin: 1cm auto;
+            padding: 2cm;
+            background: white;
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+            position: relative;
+            overflow: hidden;
+            page-break-after: always;
+        }
+        .editor {
+            min-height: calc(29.7cm - 4cm); /* Account for padding */
+            outline: none;
+            overflow-y: auto;
+            height: calc(29.7cm - 4cm);
+        }
+        #document-container {
+            background: #f0f2f5;
+            padding: 20px 0;
+        }
+        .resizable {
+            resize: both;
+            overflow: auto;
+            max-width: 100%;
+        }
+        .shape {
+            position: absolute;
+            border: 2px solid #000;
+        }
+        .dropdown-menu {
+            display: none;
+        }
+        .dropdown.active .dropdown-menu {
+            display: block;
+        }
+        .tooltip-text {
+            visibility: hidden;
+            width: 120px;
+            background-color: #555;
+            color: #fff;
+            text-align: center;
+            border-radius: 6px;
+            padding: 5px;
+            position: absolute;
+            z-index: 1;
+            bottom: 125%;
+            left: 50%;
+            margin-left: -60px;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        .tooltip:hover .tooltip-text {
+            visibility: visible;
+            opacity: 1;
+        }
+        .color-option {
+            width: 24px;
+            height: 24px;
+            margin: 2px;
+            cursor: pointer;
+            border: 1px solid #ddd;
+        }
+        .color-palette {
+            display: flex;
+            flex-wrap: wrap;
+            width: 150px;
+            padding: 5px;
+        }
+        .page-break {
+            height: 0;
+            overflow: hidden;
+            page-break-after: always;
+        }
+    </style>
+</head>
+<body class="bg-gray-100">
+    <!-- Smart Toolbar with Icons Only -->
+    <div class="bg-white shadow-md sticky top-0 z-50">
+        <div class="container mx-auto px-4 py-2 flex flex-wrap items-center gap-1">
+            <!-- File Menu -->
+            <div class="dropdown relative">
+                <button class="dropdown-toggle p-2 rounded hover:bg-gray-200 tooltip">
+                    <i class="fas fa-file"></i>
+                    <span class="tooltip-text">File</span>
+                </button>
+                <div class="dropdown-menu absolute bg-white shadow-lg rounded mt-1 w-48 z-50">
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="newDocument()">
+                        <i class="fas fa-file mr-2"></i>New
+                    </button>
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="saveDocument()">
+                        <i class="fas fa-save mr-2"></i>Save
+                    </button>
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="loadDocument()">
+                        <i class="fas fa-folder-open mr-2"></i>Open
+                    </button>
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="exportPDF()">
+                        <i class="fas fa-file-pdf mr-2"></i>Export PDF
+                    </button>
+                </div>
+            </div>
+
+            <div class="border-l border-gray-300 h-6 mx-1"></div>
+
+            <!-- Font Family -->
+            <div class="dropdown relative">
+                <button class="dropdown-toggle p-2 rounded hover:bg-gray-200 tooltip">
+                    <i class="fas fa-font"></i>
+                    <span class="tooltip-text">Font</span>
+                </button>
+                <div class="dropdown-menu absolute bg-white shadow-lg rounded mt-1 w-48 z-50">
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="formatText('fontName', 'Arial')">Arial</button>
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="formatText('fontName', 'Times New Roman')">Times New Roman</button>
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="formatText('fontName', 'Courier New')">Courier New</button>
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="formatText('fontName', 'Georgia')">Georgia</button>
+                </div>
+            </div>
+
+            <!-- Font Size -->
+            <div class="dropdown relative">
+                <button class="dropdown-toggle p-2 rounded hover:bg-gray-200 tooltip">
+                    <i class="fas fa-text-height"></i>
+                    <span class="tooltip-text">Size</span>
+                </button>
+                <div class="dropdown-menu absolute bg-white shadow-lg rounded mt-1 w-32 z-50">
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="formatText('fontSize', '1')">8pt</button>
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="formatText('fontSize', '2')">10pt</button>
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="formatText('fontSize', '3')">12pt</button>
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="formatText('fontSize', '4')">14pt</button>
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="formatText('fontSize', '5')">18pt</button>
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="formatText('fontSize', '6')">24pt</button>
+                </div>
+            </div>
+
+            <div class="border-l border-gray-300 h-6 mx-1"></div>
+
+            <!-- Text Formatting -->
+            <button class="p-2 rounded hover:bg-gray-200 tooltip" onclick="formatText('bold')">
+                <i class="fas fa-bold"></i>
+                <span class="tooltip-text">Bold</span>
+            </button>
+            <button class="p-2 rounded hover:bg-gray-200 tooltip" onclick="formatText('italic')">
+                <i class="fas fa-italic"></i>
+                <span class="tooltip-text">Italic</span>
+            </button>
+            <button class="p-2 rounded hover:bg-gray-200 tooltip" onclick="formatText('underline')">
+                <i class="fas fa-underline"></i>
+                <span class="tooltip-text">Underline</span>
+            </button>
+            <button class="p-2 rounded hover:bg-gray-200 tooltip" onclick="formatText('strikeThrough')">
+                <i class="fas fa-strikethrough"></i>
+                <span class="tooltip-text">Strikethrough</span>
+            </button>
+
+            <div class="border-l border-gray-300 h-6 mx-1"></div>
+
+            <!-- Text Color -->
+            <div class="dropdown relative">
+                <button class="dropdown-toggle p-2 rounded hover:bg-gray-200 tooltip">
+                    <i class="fas fa-palette"></i>
+                    <span class="tooltip-text">Text Color</span>
+                </button>
+                <div class="dropdown-menu absolute bg-white shadow-lg rounded mt-1 z-50">
+                    <div class="color-palette">
+                        <!-- Standard Colors -->
+                        <div class="color-option bg-black" onclick="formatText('foreColor', '#000000')"></div>
+                        <div class="color-option bg-red-500" onclick="formatText('foreColor', '#ef4444')"></div>
+                        <div class="color-option bg-blue-500" onclick="formatText('foreColor', '#3b82f6')"></div>
+                        <div class="color-option bg-green-500" onclick="formatText('foreColor', '#10b981')"></div>
+                        <div class="color-option bg-yellow-500" onclick="formatText('foreColor', '#f59e0b')"></div>
+                        <div class="color-option bg-purple-500" onclick="formatText('foreColor', '#8b5cf6')"></div>
+                        <div class="color-option bg-pink-500" onclick="formatText('foreColor', '#ec4899')"></div>
+                        <div class="color-option bg-orange-500" onclick="formatText('foreColor', '#f97316')"></div>
+                        <div class="color-option bg-gray-500" onclick="formatText('foreColor', '#6b7280')"></div>
+                        <div class="color-option bg-white border border-gray-300" onclick="formatText('foreColor', '#ffffff')"></div>
+                        <!-- Custom Color Picker -->
+                        <input type="color" class="color-option" 
+                               onchange="formatText('foreColor', this.value)" 
+                               style="width: 100%; margin-top: 5px;">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Highlight Color -->
+            <div class="dropdown relative">
+                <button class="dropdown-toggle p-2 rounded hover:bg-gray-200 tooltip">
+                    <i class="fas fa-highlighter"></i>
+                    <span class="tooltip-text">Highlight</span>
+                </button>
+                <div class="dropdown-menu absolute bg-white shadow-lg rounded mt-1 z-50">
+                    <div class="color-palette">
+                        <div class="color-option bg-yellow-200" onclick="formatText('hiliteColor', '#fef08a')"></div>
+                        <div class="color-option bg-red-200" onclick="formatText('hiliteColor', '#fecaca')"></div>
+                        <div class="color-option bg-green-200" onclick="formatText('hiliteColor', '#bbf7d0')"></div>
+                        <div class="color-option bg-blue-200" onclick="formatText('hiliteColor', '#bfdbfe')"></div>
+                        <div class="color-option bg-purple-200" onclick="formatText('hiliteColor', '#ddd6fe')"></div>
+                        <div class="color-option bg-pink-200" onclick="formatText('hiliteColor', '#fbcfe8')"></div>
+                        <div class="color-option bg-gray-200" onclick="formatText('hiliteColor', '#e5e7eb')"></div>
+                        <!-- Custom Color Picker -->
+                        <input type="color" class="color-option" 
+                               onchange="formatText('hiliteColor', this.value)" 
+                               style="width: 100%; margin-top: 5px;">
+                    </div>
+                </div>
+            </div>
+
+            <div class="border-l border-gray-300 h-6 mx-1"></div>
+
+            <!-- Alignment -->
+            <button class="p-2 rounded hover:bg-gray-200 tooltip" onclick="formatText('justifyLeft')">
+                <i class="fas fa-align-left"></i>
+                <span class="tooltip-text">Align Left</span>
+            </button>
+            <button class="p-2 rounded hover:bg-gray-200 tooltip" onclick="formatText('justifyCenter')">
+                <i class="fas fa-align-center"></i>
+                <span class="tooltip-text">Center</span>
+            </button>
+            <button class="p-2 rounded hover:bg-gray-200 tooltip" onclick="formatText('justifyRight')">
+                <i class="fas fa-align-right"></i>
+                <span class="tooltip-text">Align Right</span>
+            </button>
+            <button class="p-2 rounded hover:bg-gray-200 tooltip" onclick="formatText('justifyFull')">
+                <i class="fas fa-align-justify"></i>
+                <span class="tooltip-text">Justify</span>
+            </button>
+
+            <div class="border-l border-gray-300 h-6 mx-1"></div>
+
+            <!-- Lists -->
+            <button class="p-2 rounded hover:bg-gray-200 tooltip" onclick="formatText('insertUnorderedList')">
+                <i class="fas fa-list-ul"></i>
+                <span class="tooltip-text">Bullet List</span>
+            </button>
+            <button class="p-2 rounded hover:bg-gray-200 tooltip" onclick="formatText('insertOrderedList')">
+                <i class="fas fa-list-ol"></i>
+                <span class="tooltip-text">Numbered List</span>
+            </button>
+
+            <div class="border-l border-gray-300 h-6 mx-1"></div>
+
+            <!-- Insert Menu -->
+            <div class="dropdown relative">
+                <button class="dropdown-toggle p-2 rounded hover:bg-gray-200 tooltip">
+                    <i class="fas fa-plus"></i>
+                    <span class="tooltip-text">Insert</span>
+                </button>
+                <div class="dropdown-menu absolute bg-white shadow-lg rounded mt-1 w-48 z-50">
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="insertImage()">
+                        <i class="fas fa-image mr-2"></i>Image
+                    </button>
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="insertTable()">
+                        <i class="fas fa-table mr-2"></i>Table
+                    </button>
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="insertEquation()">
+                        <i class="fas fa-square-root-alt mr-2"></i>Equation
+                    </button>
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="startDrawing('rectangle')">
+                        <i class="fas fa-square mr-2"></i>Rectangle
+                    </button>
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="startDrawing('circle')">
+                        <i class="fas fa-circle mr-2"></i>Circle
+                    </button>
+                    <button class="block w-full text-left px-4 py-2 hover:bg-gray-100" onclick="addNewPage()">
+                        <i class="fas fa-file-alt mr-2"></i>New Page
+                    </button>
+                </div>
+            </div>
+
+            <!-- Page Background -->
+            <div class="dropdown relative">
+                <button class="dropdown-toggle p-2 rounded hover:bg-gray-200 tooltip">
+                    <i class="fas fa-fill-drip"></i>
+                    <span class="tooltip-text">Page Color</span>
+                </button>
+                <div class="dropdown-menu absolute bg-white shadow-lg rounded mt-1 z-50">
+                    <div class="color-palette">
+                        <div class="color-option bg-white border border-gray-300" onclick="applyPageBackground('white')"></div>
+                        <div class="color-option bg-gray-100" onclick="applyPageBackground('#f3f4f6')"></div>
+                        <div class="color-option bg-blue-50" onclick="applyPageBackground('#eff6ff')"></div>
+                        <div class="color-option bg-green-50" onclick="applyPageBackground('#ecfdf5')"></div>
+                        <div class="color-option bg-yellow-50" onclick="applyPageBackground('#fefce8')"></div>
+                        <div class="color-option bg-red-50" onclick="applyPageBackground('#fef2f2')"></div>
+                        <div class="color-option bg-purple-50" onclick="applyPageBackground('#f5f3ff')"></div>
+                        <div class="color-option bg-pink-50" onclick="applyPageBackground('#fdf2f8')"></div>
+                        <!-- Gradient Options -->
+                        <div class="color-option bg-gradient-to-b from-blue-50 to-white" 
+                             onclick="applyGradientBackground('linear-gradient(to bottom, #eff6ff, white)')"></div>
+                        <div class="color-option bg-gradient-to-b from-green-50 to-white" 
+                             onclick="applyGradientBackground('linear-gradient(to bottom, #ecfdf5, white)')"></div>
+                        <!-- Custom Color Picker -->
+                        <input type="color" class="color-option" 
+                               onchange="applyPageBackground(this.value)" 
+                               style="width: 100%; margin-top: 5px;">
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Document Container -->
+    <div id="document-container" class="container mx-auto">
+        <!-- Pages will be added here -->
+        <div class="page" id="page-1">
+            <div class="editor" contenteditable="true"></div>
+        </div>
+    </div>
+
+    <!-- Document Name Modal -->
+    <div id="docNameModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center hidden z-50">
+        <div class="bg-white p-6 rounded-lg w-96">
+            <h3 class="text-xl font-bold mb-4">Document Name</h3>
+            <input type="text" id="documentName" class="w-full px-3 py-2 border rounded mb-4" placeholder="Enter document name">
+            <div class="flex justify-end gap-2">
+                <button class="px-4 py-2 bg-gray-300 rounded hover:bg-gray-400" onclick="document.getElementById('docNameModal').classList.add('hidden')">Cancel</button>
+                <button class="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600" onclick="confirmSave()">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Load Document Modal -->
+    <div id="loadDocModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center hidden z-50">
+        <div class="bg-white p-6 rounded-lg w-96">
+            <h3 class="text-xl font-bold mb-4">Load Document</h3>
+            <div id="documentList" class="mb-4 max-h-60 overflow-y-auto">
+                <!-- Documents will be listed here -->
+            </div>
+            <div class="flex justify-end">
+                <button class="px-4 py-2 bg-gray-300 rounded hover:bg-gray-400" onclick="document.getElementById('loadDocModal').classList.add('hidden')">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Equation Editor Modal -->
+    <div id="equationModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center hidden z-50">
+        <div class="bg-white p-6 rounded-lg w-2/3">
+            <h3 class="text-xl font-bold mb-4">Equation Editor</h3>
+            <div class="grid grid-cols-4 gap-2 mb-4">
+                <button class="p-2 bg-gray-200 rounded hover:bg-gray-300" onclick="insertEquationSymbol('\\frac{a}{b}')">a/b</button>
+                <button class="p-2 bg-gray-200 rounded hover:bg-gray-300" onclick="insertEquationSymbol('\\sqrt{x}')">√x</button>
+                <button class="p-2 bg-gray-200 rounded hover:bg-gray-300" onclick="insertEquationSymbol('\\sum_{i=1}^{n}')">∑</button>
+                <button class="p-2 bg-gray-200 rounded hover:bg-gray-300" onclick="insertEquationSymbol('\\int_{a}^{b}')">∫</button>
+                <button class="p-2 bg-gray-200 rounded hover:bg-gray-300" onclick="insertEquationSymbol('\\alpha')">α</button>
+                <button class="p-2 bg-gray-200 rounded hover:bg-gray-300" onclick="insertEquationSymbol('\\beta')">β</button>
+                <button class="p-2 bg-gray-200 rounded hover:bg-gray-300" onclick="insertEquationSymbol('\\gamma')">γ</button>
+                <button class="p-2 bg-gray-200 rounded hover:bg-gray-300" onclick="insertEquationSymbol('\\theta')">θ</button>
+                <button class="p-2 bg-gray-200 rounded hover:bg-gray-300" onclick="insertEquationSymbol('\\pm')">±</button>
+                <button class="p-2 bg-gray-200 rounded hover:bg-gray-300" onclick="insertEquationSymbol('\\times')">×</button>
+                <button class="p-2 bg-gray-200 rounded hover:bg-gray-300" onclick="insertEquationSymbol('\\div')">÷</button>
+                <button class="p-2 bg-gray-200 rounded hover:bg-gray-300" onclick="insertEquationSymbol('\\neq')">≠</button>
+            </div>
+            <textarea id="equationInput" class="w-full px-3 py-2 border rounded mb-4 h-20" placeholder="Enter LaTeX equation"></textarea>
+            <div class="flex justify-end gap-2">
+                <button class="px-4 py-2 bg-gray-300 rounded hover:bg-gray-400" onclick="document.getElementById('equationModal').classList.add('hidden')">Cancel</button>
+                <button class="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600" onclick="insertEquationFromModal()">Insert</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize variables
+        let currentPage = 1;
+        let isDrawing = false;
+        let currentShape = null;
+        let startX, startY;
+        let documents = JSON.parse(localStorage.getItem('documents')) || {};
+        let currentDocName = '';
+        let lastCursorPosition = null;
+
+        // Initialize the editor
+        document.addEventListener('DOMContentLoaded', function() {
+            // Focus on the editor
+            document.querySelector('.editor').focus();
+            
+            // Set up event listeners for page scrolling
+            setupPageNavigation();
+            
+            // Auto-create new page when reaching end
+            setupAutoPageCreation();
+            
+            // Track cursor position
+            trackCursorPosition();
+            
+            // Handle dropdown toggle
+            setupDropdowns();
+        });
+
+        // Setup dropdown behavior
+        function setupDropdowns() {
+            const dropdowns = document.querySelectorAll('.dropdown');
+            
+            // Toggle dropdown on button click
+            dropdowns.forEach(dropdown => {
+                const toggle = dropdown.querySelector('.dropdown-toggle');
+                
+                toggle.addEventListener('click', function(e) {
+                    e.stopPropagation();
+                    dropdown.classList.toggle('active');
+                    
+                    // Close other open dropdowns
+                    document.querySelectorAll('.dropdown').forEach(other => {
+                        if (other !== dropdown) {
+                            other.classList.remove('active');
+                        }
+                    });
+                });
+            });
+            
+            // Close dropdown when clicking outside
+            document.addEventListener('click', function() {
+                dropdowns.forEach(dropdown => {
+                    dropdown.classList.remove('active');
+                });
+            });
+            
+            // Prevent dropdown from closing when clicking inside
+            document.querySelectorAll('.dropdown-menu').forEach(menu => {
+                menu.addEventListener('click', function(e) {
+                    e.stopPropagation();
+                });
+            });
+        }
+
+        // Track cursor position for smart tools
+        function trackCursorPosition() {
+            document.addEventListener('selectionchange', function() {
+                const selection = window.getSelection();
+                if (selection.rangeCount > 0) {
+                    const range = selection.getRangeAt(0);
+                    lastCursorPosition = range;
+                }
+            });
+        }
+
+        // Format text in editor
+        function formatText(command, value = null) {
+            // Save selection before formatting
+            const selection = window.getSelection();
+            if (selection.rangeCount === 0) return;
+            
+            const range = selection.getRangeAt(0);
+            document.execCommand(command, false, value);
+            
+            // Restore selection after formatting
+            selection.removeAllRanges();
+            selection.addRange(range);
+            
+            getCurrentEditor().focus();
+            
+            // Close any open dropdowns
+            document.querySelectorAll('.dropdown').forEach(dropdown => {
+                dropdown.classList.remove('active');
+            });
+        }
+
+        // Get the currently active editor
+        function getCurrentEditor() {
+            return document.querySelector(`#page-${currentPage} .editor`);
+        }
+
+        // Create a new document
+        function newDocument() {
+            if (confirm('Create new document? Unsaved changes will be lost.')) {
+                document.getElementById('document-container').innerHTML = `
+                    <div class="page" id="page-1">
+                        <div class="editor" contenteditable="true"></div>
+                    </div>
+                `;
+                currentPage = 1;
+                currentDocName = '';
+                getCurrentEditor().focus();
+                setupAutoPageCreation();
+            }
+        }
+
+        // Save document
+        function saveDocument() {
+            if (currentDocName) {
+                saveToLocalStorage(currentDocName);
+            } else {
+                document.getElementById('docNameModal').classList.remove('hidden');
+                document.getElementById('documentName').focus();
+            }
+        }
+
+        // Confirm save after entering name
+        function confirmSave() {
+            const docName = document.getElementById('documentName').value.trim();
+            if (docName) {
+                currentDocName = docName;
+                saveToLocalStorage(docName);
+                document.getElementById('docNameModal').classList.add('hidden');
+            } else {
+                alert('Please enter a document name');
+            }
+        }
+
+        // Save to localStorage
+        function saveToLocalStorage(docName) {
+            const pages = [];
+            document.querySelectorAll('.page').forEach(page => {
+                pages.push({
+                    content: page.querySelector('.editor').innerHTML,
+                    background: page.style.background || 'white'
+                });
+            });
+            
+            documents[docName] = {
+                pages: pages,
+                updatedAt: new Date().toISOString()
+            };
+            
+            localStorage.setItem('documents', JSON.stringify(documents));
+            showToast('Document saved successfully!');
+        }
+
+        // Load document list
+        function loadDocument() {
+            const docList = document.getElementById('documentList');
+            docList.innerHTML = '';
+            
+            if (Object.keys(documents).length === 0) {
+                docList.innerHTML = '<p class="text-gray-500 p-4">No saved documents found</p>';
+            } else {
+                for (const [name, doc] of Object.entries(documents)) {
+                    const docElement = document.createElement('div');
+                    docElement.className = 'p-3 border-b hover:bg-gray-100 cursor-pointer flex justify-between items-center';
+                    docElement.innerHTML = `
+                        <div>
+                            <h4 class="font-bold">${name}</h4>
+                            <p class="text-sm text-gray-500">${new Date(doc.updatedAt).toLocaleString()}</p>
+                        </div>
+                        <button class="text-red-500 hover:text-red-700 p-1" onclick="event.stopPropagation(); deleteDocument('${name}')">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    `;
+                    docElement.onclick = () => loadSelectedDocument(name);
+                    docList.appendChild(docElement);
+                }
+            }
+            
+            document.getElementById('loadDocModal').classList.remove('hidden');
+        }
+
+        // Load selected document
+        function loadSelectedDocument(name) {
+            if (currentDocName || document.querySelector('.editor').innerHTML.trim() === '') {
+                // No unsaved changes or new document
+                loadDocumentContent(name);
+            } else if (confirm('Load this document? Unsaved changes will be lost.')) {
+                loadDocumentContent(name);
+            }
+        }
+
+        function loadDocumentContent(name) {
+            const doc = documents[name];
+            const container = document.getElementById('document-container');
+            container.innerHTML = '';
+            
+            doc.pages.forEach((page, index) => {
+                const pageDiv = document.createElement('div');
+                pageDiv.className = 'page';
+                pageDiv.id = `page-${index + 1}`;
+                pageDiv.style.background = page.background;
+                
+                const editor = document.createElement('div');
+                editor.className = 'editor';
+                editor.contentEditable = 'true';
+                editor.innerHTML = page.content;
+                
+                pageDiv.appendChild(editor);
+                container.appendChild(pageDiv);
+            });
+            
+            currentDocName = name;
+            currentPage = 1;
+            document.getElementById('loadDocModal').classList.add('hidden');
+            getCurrentEditor().focus();
+            setupAutoPageCreation();
+        }
+
+        // Delete document
+        function deleteDocument(name, event) {
+            if (event) event.stopPropagation();
+            
+            if (confirm(`Are you sure you want to delete "${name}"?`)) {
+                delete documents[name];
+                localStorage.setItem('documents', JSON.stringify(documents));
+                loadDocument(); // Refresh the list
+                showToast('Document deleted successfully!');
+            }
+        }
+
+        // Export to PDF
+        function exportPDF() {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF({
+                orientation: 'portrait',
+                unit: 'mm',
+                format: 'a4'
+            });
+            
+            const pages = document.querySelectorAll('.page');
+            
+            if (pages.length === 0) {
+                showToast('No content to export!', 'error');
+                return;
+            }
+            
+            showToast('Generating PDF...', 'info');
+            
+            // Create a promise for each page
+            const promises = Array.from(pages).map((page, index) => {
+                return html2canvas(page, {
+                    scale: 2, // Higher quality
+                    logging: false,
+                    useCORS: true,
+                    allowTaint: true,
+                    scrollX: 0,
+                    scrollY: -window.scrollY
+                }).then(canvas => {
+                    if (index > 0) doc.addPage();
+                    const imgData = canvas.toDataURL('image/png', 1.0);
+                    
+                    // Calculate dimensions to maintain aspect ratio
+                    const imgWidth = 210; // A4 width in mm
+                    const imgHeight = canvas.height * imgWidth / canvas.width;
+                    
+                    // Center the image on the page
+                    const x = 0;
+                    const y = 0;
+                    
+                    doc.addImage(imgData, 'PNG', x, y, imgWidth, imgHeight);
+                });
+            });
+            
+            // Execute all promises and save PDF
+            Promise.all(promises).then(() => {
+                doc.save(currentDocName || 'document.pdf');
+                showToast('PDF exported successfully!');
+            }).catch(error => {
+                console.error('Error generating PDF:', error);
+                showToast('Error generating PDF!', 'error');
+            });
+        }
+
+        // Add new page
+        function addNewPage() {
+            const newPageNum = document.querySelectorAll('.page').length + 1;
+            const newPage = document.createElement('div');
+            newPage.className = 'page';
+            newPage.id = `page-${newPageNum}`;
+            
+            const editor = document.createElement('div');
+            editor.className = 'editor';
+            editor.contentEditable = 'true';
+            
+            newPage.appendChild(editor);
+            document.getElementById('document-container').appendChild(newPage);
+            
+            // Scroll to new page
+            setTimeout(() => {
+                newPage.scrollIntoView({ behavior: 'smooth' });
+                editor.focus();
+            }, 100);
+        }
+
+        // Setup auto page creation when reaching end
+        function setupAutoPageCreation() {
+            const editors = document.querySelectorAll('.editor');
+            editors.forEach(editor => {
+                editor.addEventListener('keydown', function(e) {
+                    // Check if we're at the bottom of the editor
+                    if (isAtBottom(editor) {
+                        // Check if we're at the end of the last page
+                        if (currentPage === document.querySelectorAll('.page').length) {
+                            addNewPage();
+                            e.preventDefault();
+                        }
+                    }
+                });
+            });
+        }
+
+        // Check if cursor is at bottom of editor
+        function isAtBottom(editor) {
+            const selection = window.getSelection();
+            if (!selection.rangeCount) return false;
+            
+            const range = selection.getRangeAt(0);
+            const cursorY = range.getBoundingClientRect().bottom;
+            const editorBottom = editor.getBoundingClientRect().bottom;
+            
+            return cursorY >= editorBottom - 50; // 50px threshold
+        }
+
+        // Insert image
+        function insertImage() {
+            const url = prompt('Enter image URL:');
+            if (url) {
+                const editor = getCurrentEditor();
+                const img = document.createElement('img');
+                img.src = url;
+                img.className = 'resizable max-w-full';
+                
+                // If there's a selection, replace it with the image
+                if (lastCursorPosition) {
+                    lastCursorPosition.deleteContents();
+                    lastCursorPosition.insertNode(img);
+                } else {
+                    editor.appendChild(img);
+                }
+                
+                // Add image controls
+                img.addEventListener('dblclick', function() {
+                    const newUrl = prompt('Change image URL:', this.src);
+                    if (newUrl) this.src = newUrl;
+                });
+            }
+        }
+
+        // Insert table
+        function insertTable() {
+            const rows = parseInt(prompt('Number of rows:', '3'));
+            const cols = parseInt(prompt('Number of columns:', '3'));
+            
+            if (rows > 0 && cols > 0) {
+                const editor = getCurrentEditor();
+                const table = document.createElement('table');
+                table.className = 'border-collapse border border-gray-400 mb-4';
+                
+                for (let i = 0; i < rows; i++) {
+                    const row = document.createElement('tr');
+                    for (let j = 0; j < cols; j++) {
+                        const cell = document.createElement('td');
+                        cell.className = 'border border-gray-400 p-2';
+                        cell.contentEditable = 'true';
+                        row.appendChild(cell);
+                    }
+                    table.appendChild(row);
+                }
+                
+                // If there's a selection, replace it with the table
+                if (lastCursorPosition) {
+                    lastCursorPosition.deleteContents();
+                    lastCursorPosition.insertNode(table);
+                } else {
+                    editor.appendChild(table);
+                }
+                
+                // Focus on first cell
+                table.querySelector('td').focus();
+            }
+        }
+
+        // Insert equation
+        function insertEquation() {
+            document.getElementById('equationModal').classList.remove('hidden');
+            document.getElementById('equationInput').focus();
+        }
+
+        // Insert equation symbol
+        function insertEquationSymbol(symbol) {
+            const input = document.getElementById('equationInput');
+            input.value += symbol;
+            input.focus();
+        }
+
+        // Insert equation from modal
+        function insertEquationFromModal() {
+            const equation = document.getElementById('equationInput').value.trim();
+            if (equation) {
+                const editor = getCurrentEditor();
+                const span = document.createElement('span');
+                span.textContent = `$${equation}$`;
+                
+                // If there's a selection, replace it with the equation
+                if (lastCursorPosition) {
+                    lastCursorPosition.deleteContents();
+                    lastCursorPosition.insertNode(span);
+                } else {
+                    editor.appendChild(span);
+                }
+                
+                // Render MathJax
+                if (typeof MathJax !== 'undefined') {
+                    MathJax.typesetPromise();
+                }
+                
+                document.getElementById('equationModal').classList.add('hidden');
+                document.getElementById('equationInput').value = '';
+                editor.focus();
+            }
+        }
+
+        // Apply page background
+        function applyPageBackground(color) {
+            document.querySelector(`#page-${currentPage}`).style.background = color;
+        }
+
+        // Apply gradient background
+        function applyGradientBackground(gradient) {
+            document.querySelector(`#page-${currentPage}`).style.background = gradient;
+        }
+
+        // Show toast notification
+        function showToast(message, type = 'success') {
+            const toast = document.createElement('div');
+            toast.className = `fixed bottom-4 right-4 px-4 py-2 rounded shadow-lg text-white ${
+                type === 'success' ? 'bg-green-500' : 
+                type === 'error' ? 'bg-red-500' : 'bg-blue-500'
+            }`;
+            toast.textContent = message;
+            document.body.appendChild(toast);
+            
+            setTimeout(() => {
+                toast.remove();
+            }, 3000);
+        }
+
+        // Set up page navigation
+        function setupPageNavigation() {
+            let isScrolling = false;
+            let lastScrollTime = 0;
+            
+            window.addEventListener('wheel', function(e) {
+                const now = Date.now();
+                if (isScrolling || now - lastScrollTime < 500) return;
+                
+                const pages = document.querySelectorAll('.page');
+                if (e.deltaY > 0 && currentPage < pages.length) {
+                    // Scroll down - go to next page
+                    isScrolling = true;
+                    lastScrollTime = now;
+                    currentPage++;
+                    pages[currentPage - 1].scrollIntoView({ behavior: 'smooth' });
+                    setTimeout(() => { isScrolling = false; }, 800);
+                } else if (e.deltaY < 0 && currentPage > 1) {
+                    // Scroll up - go to previous page
+                    isScrolling = true;
+                    lastScrollTime = now;
+                    currentPage--;
+                    pages[currentPage - 1].scrollIntoView({ behavior: 'smooth' });
+                    setTimeout(() => { isScrolling = false; }, 800);
+                }
+            });
+            
+            // Keyboard navigation
+            window.addEventListener('keydown', function(e) {
+                const pages = document.querySelectorAll('.page');
+                
+                if (e.key === 'PageDown' && currentPage < pages.length) {
+                    e.preventDefault();
+                    currentPage++;
+                    pages[currentPage - 1].scrollIntoView({ behavior: 'smooth' });
+                } else if (e.key === 'PageUp' && currentPage > 1) {
+                    e.preventDefault();
+                    currentPage--;
+                    pages[currentPage - 1].scrollIntoView({ behavior: 'smooth' });
+                }
+            });
+        }
+    </script>
+</body>
+</html>
